@@ -19,7 +19,8 @@
 // Return
 //   - Linked approved Report (Sales) or Accrual is required.
 //   - User chooses Manual Entry or Automated Reversal.
-//   - Periods, supplier, and contract are inherited by the backend.
+//   - User selects Report Period(s) and Posting Period(s).
+//   - Supplier and contract are inherited by the backend from the linked report.
 //   - Manual Entry: user enters Return detail rows manually.
 //   - Automated Reversal: backend copies approved rows from Cur_Invoice_Detail.
 //   - Automated Reversal: backend reverses Purchase_Dollars_Calc and CAF_Dollars.
@@ -27,10 +28,10 @@
 // Period model:
 //   - Report Period(s) are selected independently and are not lock-validated.
 //   - Posting Period(s) are checked against /reports/accounting-periods.
-//   - Closed Posting Period(s) cannot be added for Report or Adjustment.
+//   - Closed Posting Period(s) cannot be added for Report, Adjustment, or Return.
 //   - Previously selected Posting Period(s) are revalidated before submission.
 //   - For a Posting Period range, the ending month is the NetSuite posting period.
-//   - Return continues to inherit periods from the linked approved Report/Accrual.
+//   - Return inherits supplier and contract only; periods are selected by the user.
 //
 //
 // Common functionality:
@@ -677,8 +678,9 @@ export default function ManualReportCreate() {
         }
 
         /*
-         * Return inherits Supplier, Contract, Report Period(s), and
-         * Posting Period(s) from the linked approved Report or Accrual.
+         * Return inherits Supplier and Contract from the linked approved
+         * Report or Accrual. Report Period(s) and Posting Period(s) are
+         * selected by the user.
          */
         if (value === "Return") {
           next.report_periods = [];
@@ -1206,28 +1208,29 @@ export default function ManualReportCreate() {
     }
 
     /*
-     * Report and Adjustment require both period concepts.
-     * Return inherits both period concepts from the linked Report/Accrual.
+     * Report, Adjustment, and Return require both period concepts.
+     * Return inherits Supplier and Contract from the linked report,
+     * but the user selects the Return periods.
      */
     if (
-      !isReturn &&
-      (!Array.isArray(form.report_periods) || form.report_periods.length === 0)
+      !Array.isArray(form.report_periods) ||
+      form.report_periods.length === 0
     ) {
       return "At least one Report Period is required.";
     }
 
     if (
-      !isReturn &&
-      (!Array.isArray(form.posting_periods) ||
-        form.posting_periods.length === 0)
+      !Array.isArray(form.posting_periods) ||
+      form.posting_periods.length === 0
     ) {
       return "At least one Posting Period is required.";
     }
 
     /*
-     * Only Posting Period(s) are checked against accounting-period locks.
+     * Posting Period(s) are checked against accounting-period locks
+     * for Report, Adjustment, and Return.
      */
-    if (!isReturn && closedSelectedPostingPeriods.length > 0) {
+    if (closedSelectedPostingPeriods.length > 0) {
       return `The following Posting Period(s) are closed and cannot be submitted: ${closedSelectedPostingPeriods
         .map(formatPeriod)
         .join(", ")}.`;
@@ -1312,13 +1315,9 @@ export default function ManualReportCreate() {
       return;
     }
 
-    const selectedReportPeriods = isReturn
-      ? []
-      : normalizePeriods(form.report_periods);
+    const selectedReportPeriods = normalizePeriods(form.report_periods);
 
-    const selectedPostingPeriods = isReturn
-      ? []
-      : normalizePeriods(form.posting_periods);
+    const selectedPostingPeriods = normalizePeriods(form.posting_periods);
 
     const postingPeriod =
       selectedPostingPeriods.length > 0
@@ -1563,9 +1562,9 @@ export default function ManualReportCreate() {
 
                       <p className="mt-1 text-sm text-blue-800">
                         The linked report can be an approved Sales Report or
-                        Accrual. Supplier, Contract, Report Period(s), and
-                        Posting Period(s) will be inherited from the linked
-                        report.
+                        Accrual. Supplier and Contract will be inherited from
+                        the linked report. Select the Report Period(s) and
+                        Posting Period(s) for this Return.
                       </p>
 
                       <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -1645,7 +1644,7 @@ export default function ManualReportCreate() {
 
             {/* PERIOD SELECTORS */}
 
-            {!isReturn && (
+            {
               <div className="md:col-span-3">
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                   <div>
@@ -1952,7 +1951,7 @@ export default function ManualReportCreate() {
                   </div>
                 </div>
               </div>
-            )}
+            }
 
             {/* SUPPLIER CODE */}
 
@@ -2223,8 +2222,8 @@ export default function ManualReportCreate() {
                   </li>
 
                   <li>
-                    Inherit Supplier, Contract, Report Period(s), and Posting
-                    Period(s) from the linked report.
+                    Inherit Supplier and Contract from the linked report. Use
+                    the Report Period(s) and Posting Period(s) selected above.
                   </li>
 
                   <li>Use the Return rows entered manually above.</li>
@@ -2247,8 +2246,8 @@ export default function ManualReportCreate() {
                   </li>
 
                   <li>
-                    Inherit Supplier, Contract, Report Period(s), and Posting
-                    Period(s) from the linked report.
+                    Inherit Supplier and Contract from the linked report. Use
+                    the Report Period(s) and Posting Period(s) selected above.
                   </li>
 
                   <li>Copy approved processed rows from Cur_Invoice_Detail.</li>
@@ -2280,11 +2279,9 @@ export default function ManualReportCreate() {
 
           <button
             type="submit"
-            disabled={
-              saving || (!isReturn && closedSelectedPostingPeriods.length > 0)
-            }
+            disabled={saving || closedSelectedPostingPeriods.length > 0}
             className={`rounded px-4 py-2 font-semibold text-white ${
-              saving || (!isReturn && closedSelectedPostingPeriods.length > 0)
+              saving || closedSelectedPostingPeriods.length > 0
                 ? "cursor-not-allowed bg-gray-400"
                 : "bg-indigo-600 hover:bg-indigo-700"
             }`}
