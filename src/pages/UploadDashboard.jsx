@@ -94,6 +94,186 @@ const SHIP_TO_ADDRESS_FIELDS = [
    HELPERS
 ====================================================================== */
 
+// Supplier mappings derived from the supplied client mapping workbooks.
+const SSP_HEADERS = [
+  "customer_id",
+  "member_number",
+  "member_name",
+  "member_address",
+  "member_city",
+  "member_state",
+  "member_zip",
+  "po",
+  "invoice",
+  "invoice_date",
+  "ship_to",
+  "ship_to_address",
+  "ship_to_city",
+  "ship_to_state",
+  "ship_to_zip",
+  "item",
+  "manufacturer",
+  "manufacturer_part",
+  "um",
+  "desc",
+  "unspsc",
+  "category",
+  "subcategory",
+  "retail_price",
+  "contract_price",
+  "qty",
+  "purchase_dollars",
+  "caf",
+  "caf_dollars",
+];
+const SUPPLIER_MAPPINGS = {
+  bh: {
+    member_name: "member_name",
+    member_city: "member_city",
+    member_state: "member_state",
+    member_zip: "member_zip",
+    ship_to: "ship_to",
+    ship_to_city: "ship_to_city",
+    ship_to_state: "ship_to_state",
+    ship_to_zip: "ship_to_zip",
+    invoice_date: "Invoice Date",
+    invoice: "Invoice",
+    po: "PO",
+    item: "item",
+    manufacturer: "manufacturer",
+    manufacturer_part: "manufacturer_part",
+    um: "um",
+    desc: "desc_",
+    unspsc: "unspsc",
+    category: "category",
+    subcategory: "subcategory",
+    retail_price: "retail_price",
+    contract_price: "contract_price",
+    qty: "qty",
+    purchase_dollars: "purchase_dollars",
+    caf: "caf",
+    caf_dollars: "caf_dollars",
+    customer_id: "misc name",
+  },
+  grainger: {
+    customer_id: "Customer Acct#",
+    member_number: "E&I Member ID",
+    member_name: "Sold-to Member Name",
+    member_address: "Sold-to Member Address",
+    member_city: "Sold-to Member City",
+    member_state: "Sold-to Member State",
+    member_zip: "Sold-to Member Zip",
+    po: "Member PO#",
+    invoice: "Invoice#",
+    invoice_date: "Invoice Date",
+    ship_to: "Ship-to Name",
+    ship_to_address: "Ship-to Address",
+    ship_to_city: "Ship-to City",
+    ship_to_state: "Ship-to State",
+    ship_to_zip: "Ship-to Zip Code",
+    item: "Item#",
+    manufacturer: "Manufacturer",
+    manufacturer_part: "Manufacturer Part#",
+    um: "UM",
+    desc: "Product Description",
+    unspsc: "UNSPSC",
+    category: "Category",
+    subcategory: "Subcategory",
+    retail_price: "Retail Price",
+    contract_price: "Contract Price",
+    qty: "Qty",
+    purchase_dollars: "Purchase Amount",
+    caf: "CAF %",
+    caf_dollars: "CAF Amount",
+  },
+};
+const headerKey = (v) =>
+  String(v ?? "")
+    .trim()
+    .toLowerCase();
+
+function prepareWorksheet(workbook, sheetName, template, originalFile) {
+  const sheet = workbook.Sheets[sheetName];
+  if (!sheet) throw new Error("Select a valid worksheet.");
+  if (template === "standard" && workbook.SheetNames.length === 1) {
+    const json = XLSX.utils.sheet_to_json(sheet, { defval: "" });
+    if (!json.length) throw new Error("No report detail rows found.");
+    const headers = Object.keys(json[0]);
+    return { file: originalFile, json, headers };
+  }
+  const matrix = XLSX.utils.sheet_to_json(sheet, {
+    header: 1,
+    defval: "",
+    raw: true,
+    blankrows: false,
+  });
+  const mapping =
+    template === "standard"
+      ? Object.fromEntries(SSP_HEADERS.map((h) => [h, h]))
+      : SUPPLIER_MAPPINGS[template];
+  const expected = Object.values(mapping).map(headerKey);
+  const headerIndex = matrix.findIndex(
+    (row, i) => i < 30 && expected.every((h) => row.map(headerKey).includes(h)),
+  );
+  if (headerIndex < 0)
+    throw new Error(
+      "Worksheet does not match the selected template. Select the detail worksheet and correct template.",
+    );
+  const sourceHeaders = matrix[headerIndex].map(headerKey);
+  if (expected.some((h) => sourceHeaders.filter((v) => v === h).length !== 1))
+    throw new Error("Duplicate source column names.");
+  const indices = SSP_HEADERS.map((h) =>
+    mapping[h] ? sourceHeaders.indexOf(headerKey(mapping[h])) : -1,
+  );
+  const data = matrix
+    .slice(headerIndex + 1)
+    .filter((row) => row.some((v) => String(v ?? "").trim() !== ""))
+    .map((row) =>
+      indices.map((idx, i) => {
+        let value = idx < 0 ? "" : (row[idx] ?? "");
+        if (SSP_HEADERS[i] === "invoice_date" && value instanceof Date)
+          return value;
+        if (
+          SSP_HEADERS[i] === "caf" &&
+          typeof value === "string" &&
+          value.trim().endsWith("%")
+        ) {
+          const rate = Number(value.trim().slice(0, -1));
+          if (Number.isFinite(rate)) return rate / 100;
+        }
+        return value;
+      }),
+    );
+  if (!data.length) throw new Error("No report detail rows found.");
+  // Keep the original standard single-sheet file; otherwise upload exactly the selected data.
+  let file = originalFile;
+  if (template !== "standard" || workbook.SheetNames.length > 1) {
+    const output = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(
+      output,
+      XLSX.utils.aoa_to_sheet([SSP_HEADERS, ...data], {
+        cellDates: true,
+        dateNF: "mm/dd/yyyy",
+      }),
+      "VRF Desired Format",
+    );
+    const bytes = XLSX.write(output, { bookType: "xlsx", type: "array" });
+    file = new File(
+      [bytes],
+      originalFile.name.replace(/\.[^.]+$/, "") + "_SSP.xlsx",
+      {
+        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      },
+    );
+  }
+  if (bytesToMB(file.size) > MAX_FILE_SIZE_MB)
+    throw new Error("Converted file exceeds 50 MB.");
+  const json = data.map((row) =>
+    Object.fromEntries(SSP_HEADERS.map((h, i) => [h, row[i]])),
+  );
+  return { file, json, headers: SSP_HEADERS };
+}
+
 function bytesToMB(bytes) {
   return bytes / 1024 / 1024;
 }
@@ -562,6 +742,13 @@ export default function UploadDashboard() {
   const [recentUploads, setRecentUploads] = useState([]);
 
   const [items, setItems] = useState([]);
+  const [supplierTemplate, setSupplierTemplate] = useState("standard");
+  const [selectedWorkbook, setSelectedWorkbook] = useState(null);
+  const [selectedSheet, setSelectedSheet] = useState("");
+  const [fileReadError, setFileReadError] = useState("");
+  const [readingFile, setReadingFile] = useState(false);
+  const uploadBusy = useRef(false);
+  const [uploadInProgress, setUploadInProgress] = useState(false);
 
   const [lastUploaded, setLastUploaded] = useState(null);
 
@@ -989,124 +1176,77 @@ export default function UploadDashboard() {
      FILE SELECTION
   ==================================================================== */
 
-  const onFiles = useCallback(
-    async (files) => {
-      if (!files || files.length === 0) {
-        return;
-      }
+  const processSheet = (workbook, file, sheetName, template) => {
+    setItems([]);
+    setFileReadError("");
+    setSelectedSheet(sheetName);
+    if (!sheetName) return;
+    try {
+      const prepared = prepareWorksheet(workbook, sheetName, template, file);
+      const { json, headers } = prepared;
+      const errors = validateBusinessRules(prepared.file, json, headers);
+      setItems([
+        {
+          id: Date.now(),
+          file: prepared.file,
+          name: prepared.file.name,
+          sizeMB: bytesToMB(prepared.file.size),
+          status: errors.length ? "error" : "ready",
+          progress: 0,
+          validation: { ok: !errors.length, errors, rowCount: json.length },
+          preview: {
+            headers,
+            rows: json
+              .slice(0, 5)
+              .map((row) =>
+                headers.map((h) =>
+                  row[h] instanceof Date
+                    ? row[h].toISOString().slice(0, 10)
+                    : row[h],
+                ),
+              ),
+          },
+          error: errors.length ? "Validation failed" : null,
+        },
+      ]);
+    } catch (error) {
+      setFileReadError(error.message);
+    }
+  };
 
-      setItems([]);
-      setLastUploaded(null);
-
-      const file = files[0];
-
-      const lastDotIndex = file.name.lastIndexOf(".");
-
-      const extension =
-        lastDotIndex >= 0 ? file.name.toLowerCase().slice(lastDotIndex) : "";
-
-      if (!ACCEPT.includes(extension)) {
-        toast({
-          title: "Invalid file type",
-          description: "Only Excel (.xlsx, .xls) or CSV files are allowed.",
-          variant: "destructive",
-        });
-
-        return;
-      }
-
-      if (bytesToMB(file.size) > MAX_FILE_SIZE_MB) {
-        toast({
-          title: "File too large",
-          description: `Maximum allowed size is ${MAX_FILE_SIZE_MB} MB.`,
-          variant: "destructive",
-        });
-
-        return;
-      }
-
-      const reader = new FileReader();
-
-      reader.onload = (event) => {
-        try {
-          const workbook = XLSX.read(event.target.result, {
-            type: "array",
-          });
-
-          const worksheet = workbook.Sheets[workbook.SheetNames[0]];
-
-          const json = XLSX.utils.sheet_to_json(worksheet, {
-            defval: "",
-          });
-
-          const headers =
-            json.length > 0
-              ? Object.keys(json[0]).map((header) => header.trim())
-              : [];
-
-          const errors = validateBusinessRules(file, json, headers);
-
-          const previewRows = json
-            .slice(0, 5)
-            .map((row) => headers.map((header) => row[header]));
-
-          const validation = {
-            ok: errors.length === 0,
-            errors,
-            rowCount: json.length,
-          };
-
-          setItems([
-            {
-              id: Date.now(),
-              file,
-              name: file.name,
-
-              sizeMB: Math.round(bytesToMB(file.size) * 10) / 10,
-
-              status: validation.ok ? "ready" : "error",
-
-              progress: 0,
-
-              validation,
-
-              preview: {
-                headers,
-                rows: previewRows,
-              },
-
-              error: validation.ok ? null : "Validation failed",
-            },
-          ]);
-
-          if (errors.length > 0 && canViewValidationDetails) {
-            toast({
-              title: "Validation failed",
-
-              description:
-                `${errors.length} issue(s) found. ` +
-                "Please review errors before uploading.",
-
-              variant: "destructive",
-            });
-          }
-        } catch (error) {
-          toast({
-            title: "File read error",
-            description: error.message,
-            variant: "destructive",
-          });
-        }
-      };
-
-      reader.readAsArrayBuffer(file);
-
-      if (inputRef.current) {
-        inputRef.current.value = "";
-      }
-    },
-    [toast, canViewValidationDetails],
-  );
+  const onFiles = async (files) => {
+    if (!files?.length || uploadBusy.current || readingFile) return;
+    const file = files[0];
+    setItems([]);
+    setLastUploaded(null);
+    setSelectedWorkbook(null);
+    setSelectedSheet("");
+    setFileReadError("");
+    if (inputRef.current) inputRef.current.value = "";
+    if (!ACCEPT.some((ext) => file.name.toLowerCase().endsWith(ext))) {
+      setFileReadError("Only Excel or CSV files are allowed.");
+      return;
+    }
+    if (bytesToMB(file.size) > MAX_FILE_SIZE_MB) {
+      setFileReadError("Maximum file size is 50 MB.");
+      return;
+    }
+    setReadingFile(true);
+    try {
+      const workbook = XLSX.read(await file.arrayBuffer(), {
+        type: "array",
+        cellDates: true,
+        raw: true,
+      });
+      setSelectedWorkbook({ workbook, file });
+      if (workbook.SheetNames.length === 1)
+        processSheet(workbook, file, workbook.SheetNames[0], supplierTemplate);
+    } catch (error) {
+      setFileReadError(error.message);
+    } finally {
+      setReadingFile(false);
+    }
+  };
 
   /* ====================================================================
      VALIDATE REPORT SELECTIONS
@@ -1155,6 +1295,9 @@ export default function UploadDashboard() {
   ==================================================================== */
 
   const startUpload = async (itemId, isZeroSales = false) => {
+    if (uploadBusy.current || readingFile) return;
+    uploadBusy.current = true;
+    setUploadInProgress(true);
     try {
       const item = items.find((currentItem) => currentItem.id === itemId);
 
@@ -1307,9 +1450,10 @@ export default function UploadDashboard() {
       }
 
       if (!isZeroSales) {
-        setTimeout(() => {
-          setItems([]);
-        }, 3000);
+        setItems([]);
+        setSelectedWorkbook(null);
+        setSelectedSheet("");
+        setSupplierTemplate("standard");
       }
 
       toast({
@@ -1337,10 +1481,12 @@ export default function UploadDashboard() {
       });
     } finally {
       setIsSubmittingZeroSales(false);
+      uploadBusy.current = false;
+      setUploadInProgress(false);
     }
   };
 
-  const disabled = !SAS_URL;
+  const disabled = !SAS_URL || readingFile || uploadInProgress;
 
   const selectedPostingPickerPeriod = normalizePeriodKey(postingPeriodPicker);
 
@@ -1753,6 +1899,25 @@ export default function UploadDashboard() {
               </div>
 
               <div className="p-5">
+                <label className="mb-1 block text-sm font-medium text-slate-700">
+                  Supplier Template
+                </label>
+                <select
+                  value={supplierTemplate}
+                  disabled={readingFile || uploadInProgress}
+                  onChange={(event) => {
+                    setSupplierTemplate(event.target.value);
+                    setItems([]);
+                    setSelectedWorkbook(null);
+                    setSelectedSheet("");
+                    setFileReadError("");
+                  }}
+                  className="mb-4 w-full rounded-lg border border-slate-300 p-2 text-sm"
+                >
+                  <option value="standard">Standard SSP Template</option>
+                  <option value="bh">B&amp;H Supplier Template</option>
+                  <option value="grainger">Grainger Supplier Template</option>
+                </select>
                 <div
                   onDragOver={(event) => {
                     event.preventDefault();
@@ -1800,6 +1965,44 @@ export default function UploadDashboard() {
                     />
                   </div>
                 </div>
+                {readingFile && (
+                  <p className="mt-3 text-sm">Reading workbook…</p>
+                )}
+                {selectedWorkbook && (
+                  <div className="mt-4">
+                    <p className="break-all text-xs text-slate-500">
+                      Source: {selectedWorkbook.file.name}
+                    </p>
+                    <label className="mt-2 block text-sm font-medium">
+                      Select Excel Worksheet
+                    </label>
+                    <select
+                      value={selectedSheet}
+                      disabled={uploadInProgress || readingFile}
+                      onChange={(event) =>
+                        processSheet(
+                          selectedWorkbook.workbook,
+                          selectedWorkbook.file,
+                          event.target.value,
+                          supplierTemplate,
+                        )
+                      }
+                      className="w-full rounded-lg border border-slate-300 p-2 text-sm"
+                    >
+                      <option value="">Select worksheet</option>
+                      {selectedWorkbook.workbook.SheetNames.map((name) => (
+                        <option key={name} value={name}>
+                          {name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                {fileReadError && (
+                  <p role="alert" className="mt-3 text-sm text-red-600">
+                    {fileReadError}
+                  </p>
+                )}
               </div>
             </section>
 
@@ -1807,7 +2010,9 @@ export default function UploadDashboard() {
             <button
               type="button"
               onClick={() => startUpload(null, true)}
-              disabled={isSubmittingZeroSales}
+              disabled={
+                isSubmittingZeroSales || uploadInProgress || readingFile
+              }
               className="flex w-full items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 py-3 font-semibold text-white shadow hover:bg-amber-600 disabled:cursor-not-allowed disabled:opacity-60"
             >
               <FileX className="h-4 w-4" />
