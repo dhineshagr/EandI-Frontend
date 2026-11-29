@@ -521,6 +521,9 @@ export default function UploadDashboard() {
 
   const [reportType, setReportType] = useState("Report");
 
+  // Enhancement 2 - Report Received Date
+  const [reportReceivedDate, setReportReceivedDate] = useState("");
+
   // Report Period(s): used for searching and reporting.
   // Report Period(s) are not controlled by accounting-period locks.
   const [reportPeriods, setReportPeriods] = useState([]);
@@ -1216,6 +1219,9 @@ export default function UploadDashboard() {
 
           note: isZeroSales ? "Zero Sales Declaration" : "",
 
+          // Enhancement 2 - Report Received Date
+          report_received_date: reportReceivedDate || null,
+
           // New period model:
           // - report_periods are used for searching/reporting.
           // - posting_period is the ending posting period and drives NetSuite.
@@ -1285,6 +1291,7 @@ export default function UploadDashboard() {
        * Internal users receive a completely cleared Supplier field.
        */
       setReportType("Report");
+      setReportReceivedDate("");
       setReportPeriods([]);
       setReportPeriodPicker("");
       setPostingPeriods([]);
@@ -1393,7 +1400,7 @@ export default function UploadDashboard() {
             </p>
           </div>
 
-          <div className="grid grid-cols-1 gap-5 p-5 sm:grid-cols-2 xl:grid-cols-5">
+          <div className="grid grid-cols-1 gap-5 p-5 sm:grid-cols-2 xl:grid-cols-3">
             {/* UPLOAD TYPE */}
             <div className="min-w-0">
               <label className="mb-1 block text-sm font-medium text-slate-700">
@@ -1700,6 +1707,28 @@ export default function UploadDashboard() {
                     No active contracts were found for this supplier.
                   </p>
                 )}
+            </div>
+
+            {/* REPORT RECEIVED DATE */}
+            <div className="min-w-0">
+              <label
+                htmlFor="reportReceivedDate"
+                className="mb-1 block text-sm font-medium text-slate-700"
+              >
+                Report Received Date
+              </label>
+
+              <input
+                id="reportReceivedDate"
+                type="date"
+                value={reportReceivedDate}
+                onChange={(event) => setReportReceivedDate(event.target.value)}
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+              />
+
+              <p className="mt-1.5 text-xs leading-5 text-slate-500">
+                Enter the date the report was received from the supplier.
+              </p>
             </div>
           </div>
         </section>
