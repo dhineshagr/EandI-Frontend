@@ -701,15 +701,69 @@ export default function ReportDetail() {
     }
   };
 
-  // Task #16: fetch fresh, unfiltered curated rows using existing authorization.
+  const filterAndSortRows = (sourceRows) => {
+    let list = [...sourceRows];
+
+    const searchValue = search.trim().toLowerCase();
+
+    if (searchValue) {
+      list = list.filter((row) =>
+        Object.values(row).some((value) =>
+          String(value ?? "")
+            .toLowerCase()
+            .includes(searchValue),
+        ),
+      );
+    }
+
+    if (sortField) {
+      list.sort((leftRow, rightRow) => {
+        const leftValue = leftRow[sortField] ?? "";
+        const rightValue = rightRow[sortField] ?? "";
+
+        const leftNumber = Number(leftValue);
+        const rightNumber = Number(rightValue);
+
+        const bothNumeric =
+          leftValue !== "" &&
+          rightValue !== "" &&
+          Number.isFinite(leftNumber) &&
+          Number.isFinite(rightNumber);
+
+        if (bothNumeric) {
+          return sortDir === "asc"
+            ? leftNumber - rightNumber
+            : rightNumber - leftNumber;
+        }
+
+        return sortDir === "asc"
+          ? String(leftValue).localeCompare(String(rightValue))
+          : String(rightValue).localeCompare(String(leftValue));
+      });
+    }
+
+    return list;
+  };
+
+  // Task #16: fetch fresh rows matching active filters, without pagination.
   const downloadReportCsv = async () => {
     if (csvBusy || bulkBusy || editing) return;
     setCsvBusy(true);
     try {
-      const data = await apiFetch(apiUrl(`/reports/${reportNumber}/rows`));
-      const exportRows = Array.isArray(data?.rows) ? data.rows : [];
+      const queryParams = new URLSearchParams();
+      if (statusFilter) queryParams.set("status", statusFilter);
+      if (dqFilter) queryParams.set("dq", dqFilter);
+      const queryString = queryParams.toString();
+      const data = await apiFetch(
+        apiUrl(
+          `/reports/${reportNumber}/rows${queryString ? `?${queryString}` : ""}`,
+        ),
+      );
+      const exportRows = filterAndSortRows(
+        Array.isArray(data?.rows) ? data.rows : [],
+      );
       if (!exportRows.length) {
-        alert("No invoice records are available to export.");
+        alert("No invoice records match the current filters.");
         return;
       }
       const fields = [
@@ -795,45 +849,7 @@ export default function ReportDetail() {
   // SEARCH, SORTING AND PAGINATION
   // ======================================================================
   const processed = useMemo(() => {
-    let list = [...rows];
-
-    const searchValue = search.trim().toLowerCase();
-
-    if (searchValue) {
-      list = list.filter((row) =>
-        Object.values(row).some((value) =>
-          String(value ?? "")
-            .toLowerCase()
-            .includes(searchValue),
-        ),
-      );
-    }
-
-    if (sortField) {
-      list.sort((leftRow, rightRow) => {
-        const leftValue = leftRow[sortField] ?? "";
-        const rightValue = rightRow[sortField] ?? "";
-
-        const leftNumber = Number(leftValue);
-        const rightNumber = Number(rightValue);
-
-        const bothNumeric =
-          leftValue !== "" &&
-          rightValue !== "" &&
-          Number.isFinite(leftNumber) &&
-          Number.isFinite(rightNumber);
-
-        if (bothNumeric) {
-          return sortDir === "asc"
-            ? leftNumber - rightNumber
-            : rightNumber - leftNumber;
-        }
-
-        return sortDir === "asc"
-          ? String(leftValue).localeCompare(String(rightValue))
-          : String(rightValue).localeCompare(String(leftValue));
-      });
-    }
+    const list = filterAndSortRows(rows);
 
     const total = list.length;
     const startIndex = (page - 1) * pageSize;
@@ -951,7 +967,7 @@ export default function ReportDetail() {
               type="button"
               onClick={downloadReportCsv}
               disabled={csvBusy || bulkBusy || !!editing || isZeroSales}
-              title="Download all saved invoice rows, regardless of filters or pagination"
+              title="Download all saved invoice rows matching current filters, across all pages"
               className="flex items-center gap-2 bg-emerald-600 text-white px-4 py-2 rounded-lg hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <Download className="h-4 w-4" />
