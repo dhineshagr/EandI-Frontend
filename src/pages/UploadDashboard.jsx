@@ -286,80 +286,38 @@ function prepareWorksheet(workbook, sheetName, template, originalFile) {
   if (!data.length) throw new Error("No report detail rows found.");
   // Keep the original standard single-sheet file; otherwise upload exactly the selected data.
   let file = originalFile;
-  if (template !== "standard" || workbook.SheetNames.length > 1) {
+  if (template !== "standard") {
+    // Use the existing CSV ingestion path; preserve blanks and identifier text.
+    const escapeCsv = (value) => {
+      const text = String(value ?? "");
+      return /[",\r\n]/.test(text)
+        ? '"' + text.replace(/"/g, '""') + '"'
+        : text;
+    };
+    const csv =
+      [SSP_HEADERS, ...data]
+        .map((row) => row.map(escapeCsv).join(","))
+        .join("\r\n") + "\r\n";
+    file = new File(
+      [csv],
+      originalFile.name.replace(/\.[^.]+$/, "") + "_SSP.csv",
+      {
+        type: "text/csv",
+      },
+    );
+    console.info("SSP supplier CSV conversion", {
+      template,
+      sheetName,
+      rows: data.length,
+    });
+  } else if (workbook.SheetNames.length > 1) {
     const output = XLSX.utils.book_new();
     const outputSheet = XLSX.utils.aoa_to_sheet([SSP_HEADERS, ...data], {
       cellDates: true,
       dateNF: "mm/dd/yyyy",
     });
-    const dateColumn = SSP_HEADERS.indexOf("invoice_date");
-    if (template !== "standard") {
-      console.info("SSP SUPPLIER FIX VERSION 4", {
-        template,
-        sheetName,
-        rows: data.length,
-      });
-      data.forEach((row, index) => {
-        const address = XLSX.utils.encode_cell({ r: index + 1, c: dateColumn });
-        const value = row[dateColumn];
-        // Replace the entire cell to remove any inherited date metadata.
-        outputSheet[address] = { t: "s", v: String(value ?? ""), z: "@" };
-      });
-    }
-    if (template !== "standard") {
-      const moneyFields = [
-        "retail_price",
-        "contract_price",
-        "purchase_dollars",
-        "caf_dollars",
-      ];
-      data.forEach((row, index) => {
-        for (const field of [...moneyFields, "caf"]) {
-          const c = SSP_HEADERS.indexOf(field);
-          const cell = outputSheet[XLSX.utils.encode_cell({ r: index + 1, c })];
-          if (cell?.t === "n")
-            cell.z = field === "caf" ? "0.00%" : '"$"#,##0.00';
-        }
-      });
-    }
     XLSX.utils.book_append_sheet(output, outputSheet, "VRF Desired Format");
-    const bytes = XLSX.write(output, {
-      bookType: "xlsx",
-      type: "array",
-      ...(template !== "standard" ? { bookSST: true } : {}),
-    });
-    if (template !== "standard") {
-      // Verify the actual serialized workbook, not only the in-memory cells.
-      const verified = XLSX.read(bytes, { type: "array", cellDates: false });
-      const verifiedSheet = verified.Sheets["VRF Desired Format"];
-      data.forEach((row, index) => {
-        const address = XLSX.utils.encode_cell({ r: index + 1, c: dateColumn });
-        const expected = String(row[dateColumn] ?? "");
-        const cell = verifiedSheet[address];
-        if (expected === "" && (!cell || cell.v === "")) return;
-        if (
-          !cell ||
-          cell.t !== "s" ||
-          cell.v !== expected ||
-          !/^\d{2}\/\d{2}\/\d{4}$/.test(expected)
-        ) {
-          throw new Error(
-            `Invoice date verification failed at ${address}. Upload stopped.`,
-          );
-        }
-      });
-      console.info("SSP SUPPLIER FIX VERSION 4: serialized Excel verified", {
-        rows: data.length,
-        sample: data.slice(0, 5).map((row, index) => {
-          const address = XLSX.utils.encode_cell({
-            r: index + 1,
-            c: dateColumn,
-          });
-          const cell = verifiedSheet[address];
-          return { address, value: cell?.v ?? "", type: cell?.t ?? "blank" };
-        }),
-      });
-    }
+    const bytes = XLSX.write(output, { bookType: "xlsx", type: "array" });
     file = new File(
       [bytes],
       originalFile.name.replace(/\.[^.]+$/, "") + "_SSP.xlsx",
