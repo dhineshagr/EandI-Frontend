@@ -66,7 +66,7 @@ const MAX_FILE_SIZE_MB = 50;
 const ACCEPT = [".xlsx", ".xls", ".csv"];
 const SAS_URL = import.meta.env.VITE_AZURE_BLOB_SAS_URL;
 
-const REQUIRED_FIELDS = [
+const REQUIRED_COLUMNS = [
   "customer_id",
   "member_number",
   "member_name",
@@ -74,6 +74,9 @@ const REQUIRED_FIELDS = [
   "caf",
   "caf_dollars",
 ];
+
+// Task #11: financial columns remain required, but their values may be blank.
+const REQUIRED_ROW_FIELDS = ["customer_id", "member_number", "member_name"];
 
 const MEMBER_ADDRESS_FIELDS = [
   "member_address",
@@ -607,7 +610,7 @@ function validateBusinessRules(file, data, headers) {
   // REQUIRED FILE COLUMNS
   // ====================================================================
 
-  REQUIRED_FIELDS.forEach((field) => {
+  REQUIRED_COLUMNS.forEach((field) => {
     if (!headers.includes(field)) {
       errors.push(`Row 1: Missing required field: ${field}`);
     }
@@ -690,8 +693,8 @@ function validateBusinessRules(file, data, headers) {
     //
     // IMPORTANT:
     // Both values must actually be present.
-    // Blank Purchase / CAF Dollars must continue through normal DQ
-    // validation and generate missing-field warnings.
+    // Blank Purchase / CAF Dollars continue through other DQ rules
+    // without generating missing-financial-value errors.
     // ==================================================================
 
     const isZeroDollarLine =
@@ -714,8 +717,7 @@ function validateBusinessRules(file, data, headers) {
      * for example 0.05 for 5%.
      *
      * Only calculate CAF Dollars when all three values are actually
-     * present and numeric. Missing values are handled by REQUIRED_FIELDS
-     * validation below.
+     * present and numeric. Missing financial values are permitted.
      */
 
     if (
@@ -739,7 +741,7 @@ function validateBusinessRules(file, data, headers) {
     // STANDARD REQUIRED FIELDS
     // ==================================================================
 
-    REQUIRED_FIELDS.forEach((field) => {
+    REQUIRED_ROW_FIELDS.forEach((field) => {
       if (!hasValue(row[field])) {
         errors.push(`Row ${rowNumber}: Missing value for ${field}`);
       }
