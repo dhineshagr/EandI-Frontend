@@ -32,7 +32,6 @@ import {
   Loader,
   Save,
   User,
-  XCircle,
 } from "lucide-react";
 
 import { apiFetch } from "../api/apiClient";
@@ -210,7 +209,7 @@ export default function ReportDetail() {
     }
 
     if (status === "failed") {
-      return "bg-red-100 text-red-700";
+      return "bg-amber-100 text-amber-700";
     }
 
     if (status === "passed") {
@@ -235,6 +234,7 @@ export default function ReportDetail() {
       .trim()
       .toLowerCase();
 
+    if (status === "failed") return "Needs Review";
     return status.charAt(0).toUpperCase() + status.slice(1);
   };
 
@@ -282,6 +282,11 @@ export default function ReportDetail() {
     }
 
     const normalizedColumn = String(column || "").toLowerCase();
+    if (
+      normalizedColumn === "dq_status" &&
+      String(value).trim().toLowerCase() === "failed"
+    )
+      return "Needs Review";
 
     if (
       ["purchase_dollars_calc", "purchase_dollars", "caf_dollars"].includes(
@@ -708,10 +713,16 @@ export default function ReportDetail() {
 
     if (searchValue) {
       list = list.filter((row) =>
-        Object.values(row).some((value) =>
-          String(value ?? "")
-            .toLowerCase()
-            .includes(searchValue),
+        Object.entries(row).some(
+          ([field, value]) =>
+            (field.toLowerCase() === "dq_status" &&
+              String(value ?? "")
+                .trim()
+                .toLowerCase() === "failed" &&
+              "needs review".includes(searchValue)) ||
+            String(value ?? "")
+              .toLowerCase()
+              .includes(searchValue),
         ),
       );
     }
@@ -787,7 +798,20 @@ export default function ReportDetail() {
       };
       const lines = [fields.map(escapeCsv).join(",")];
       for (const row of exportRows) {
-        lines.push(fields.map((field) => escapeCsv(row[field])).join(","));
+        lines.push(
+          fields
+            .map((field) =>
+              escapeCsv(
+                field.toLowerCase() === "dq_status" &&
+                  String(row[field] ?? "")
+                    .trim()
+                    .toLowerCase() === "failed"
+                  ? "Needs Review"
+                  : row[field],
+              ),
+            )
+            .join(","),
+        );
       }
       const blob = new Blob(["\uFEFF", lines.join("\r\n"), "\r\n"], {
         type: "text/csv;charset=utf-8;",
@@ -1073,8 +1097,8 @@ export default function ReportDetail() {
         </div>
 
         <div className="flex items-center gap-2">
-          <XCircle className="text-red-600" />
-          <span>Failed: {counts.failed_count ?? 0}</span>
+          <AlertTriangle className="text-amber-700" />
+          <span>Needs Review: {counts.failed_count ?? 0}</span>
         </div>
 
         <div className="flex items-center gap-2">
@@ -1169,7 +1193,7 @@ export default function ReportDetail() {
           >
             <option value="">All statuses</option>
             <option value="passed">Passed</option>
-            <option value="failed">Failed</option>
+            <option value="failed">Needs Review</option>
             <option value="approved">Approved</option>
             <option value="validated">Validated</option>
           </select>
@@ -1324,7 +1348,7 @@ export default function ReportDetail() {
                     dqStatus === "approved"
                       ? "bg-green-50 border-l-4 border-green-400"
                       : dqStatus === "failed"
-                        ? "bg-red-50 border-l-4 border-red-400"
+                        ? "bg-amber-50 border-l-4 border-amber-400"
                         : dqStatus === "passed"
                           ? "bg-blue-50 border-l-4 border-blue-400"
                           : dqStatus === "validated"

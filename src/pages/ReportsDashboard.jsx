@@ -21,7 +21,6 @@ import {
   Loader,
   FileSpreadsheet,
   CheckCircle,
-  XCircle,
   AlertTriangle,
   Columns3,
   ChevronDown,
@@ -58,7 +57,7 @@ const TABLE_COLUMNS = [
   { key: "status", label: "Status" },
   { key: "uploaded_at_utc", label: "Uploaded At" },
   { key: "passed_count", label: "Passed" },
-  { key: "failed_count", label: "Failed" },
+  { key: "failed_count", label: "Needs Review" },
   { key: "approved_count", label: "Approved" },
   { key: "total_purchase", label: "Total Purchase $" },
   { key: "total_caf", label: "Total CAF $" },
@@ -308,6 +307,12 @@ export default function ReportsDashboard() {
           report.uploaded_by_display,
           report.uploaded_by_name,
           report.status,
+          Number(report.failed_count ?? 0) > 0 ||
+          String(report.status ?? "")
+            .trim()
+            .toLowerCase() === "failed"
+            ? "Needs Review"
+            : "",
           report.report_type,
           report.period,
           ...(Array.isArray(report.periods) ? report.periods : []),
@@ -880,9 +885,9 @@ export default function ReportsDashboard() {
                       )}
 
                       {status === "failed" && (
-                        <span className="flex items-center gap-1 text-red-600">
-                          <XCircle className="h-4 w-4" />
-                          Failed
+                        <span className="flex items-center gap-1 text-amber-700">
+                          <AlertTriangle className="h-4 w-4" />
+                          Needs Review
                         </span>
                       )}
 

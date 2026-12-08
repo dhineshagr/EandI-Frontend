@@ -38,7 +38,7 @@ const TABLE_COLUMNS = [
   { key: "uploaded_at_utc", label: "Uploaded At" },
   { key: "report_status", label: "Status" },
   { key: "passed_count", label: "Passed" },
-  { key: "failed_count", label: "Failed" },
+  { key: "failed_count", label: "Needs Review" },
   { key: "approved_count", label: "Approved" },
   { key: "total_purchase", label: "Total Purchase $" },
   { key: "total_caf", label: "Total CAF $" },
@@ -409,7 +409,7 @@ export default function SspReportsDashboard() {
       "Uploaded At",
       "Status",
       "Passed Count",
-      "Failed Count",
+      "Needs Review Count",
       "Approved Count",
       "Total Purchase",
       "Total CAF",
@@ -431,7 +431,11 @@ export default function SspReportsDashboard() {
         report.uploaded_by ||
         "System",
       formatDate(report.uploaded_at_utc),
-      report.report_status || "",
+      String(report.report_status || "")
+        .trim()
+        .toLowerCase() === "failed"
+        ? "Needs Review"
+        : report.report_status || "",
       report.passed_count ?? 0,
       report.failed_count ?? 0,
       report.approved_count ?? 0,
@@ -869,7 +873,13 @@ export default function SspReportsDashboard() {
 
                     {visibleColumns.report_status && (
                       <td className="border px-3 py-2 capitalize">
-                        {status || "submitted"}
+                        {status === "failed" ? (
+                          <span className="font-medium text-amber-700">
+                            Needs Review
+                          </span>
+                        ) : (
+                          status || "submitted"
+                        )}
                       </td>
                     )}
 
