@@ -713,7 +713,7 @@ export default function ReportDetail() {
       alert("✅ Report approved");
     } catch (err) {
       console.error("❌ Approve failed:", err);
-      alert("❌ Failed to approve report.");
+      alert(`❌ ${err?.message || "Failed to approve report."}`);
     }
   };
 
@@ -729,7 +729,7 @@ export default function ReportDetail() {
       alert(`✅ Row ${curId} approved`);
     } catch (err) {
       console.error("❌ Row approve failed:", err);
-      alert("❌ Failed to approve row.");
+      alert(`❌ ${err?.message || "Failed to approve row."}`);
     }
   };
 
