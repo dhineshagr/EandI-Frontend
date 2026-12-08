@@ -153,7 +153,7 @@ const SUPPLIER_MAPPINGS = {
     purchase_dollars: "purchase_dollars",
     caf: "caf",
     caf_dollars: "caf_dollars",
-    customer_id: "misc name",
+    customer_id: "customer_id",
   },
   grainger: {
     customer_id: "Customer Acct#",
@@ -291,7 +291,7 @@ function prepareWorksheet(workbook, sheetName, template, originalFile) {
     });
     const dateColumn = SSP_HEADERS.indexOf("invoice_date");
     if (template !== "standard") {
-      console.info("SSP DATE FIX VERSION 3", {
+      console.info("SSP SUPPLIER FIX VERSION 4", {
         template,
         sheetName,
         rows: data.length,
@@ -301,6 +301,22 @@ function prepareWorksheet(workbook, sheetName, template, originalFile) {
         const value = row[dateColumn];
         // Replace the entire cell to remove any inherited date metadata.
         outputSheet[address] = { t: "s", v: String(value ?? ""), z: "@" };
+      });
+    }
+    if (template !== "standard") {
+      const moneyFields = [
+        "retail_price",
+        "contract_price",
+        "purchase_dollars",
+        "caf_dollars",
+      ];
+      data.forEach((row, index) => {
+        for (const field of [...moneyFields, "caf"]) {
+          const c = SSP_HEADERS.indexOf(field);
+          const cell = outputSheet[XLSX.utils.encode_cell({ r: index + 1, c })];
+          if (cell?.t === "n")
+            cell.z = field === "caf" ? "0.00%" : '"$"#,##0.00';
+        }
       });
     }
     XLSX.utils.book_append_sheet(output, outputSheet, "VRF Desired Format");
@@ -329,7 +345,7 @@ function prepareWorksheet(workbook, sheetName, template, originalFile) {
           );
         }
       });
-      console.info("SSP DATE FIX VERSION 3: serialized Excel verified", {
+      console.info("SSP SUPPLIER FIX VERSION 4: serialized Excel verified", {
         rows: data.length,
         sample: data.slice(0, 5).map((row, index) => {
           const address = XLSX.utils.encode_cell({
