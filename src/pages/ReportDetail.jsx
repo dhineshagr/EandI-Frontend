@@ -321,9 +321,42 @@ export default function ReportDetail() {
     setLoading(true);
 
     try {
-      const summaryData = await apiFetch(
+      let summaryData = await apiFetch(
         apiUrl(`/reports/${reportNumber}/summary`),
       );
+      // Task #10: automatically validate on report load, before reading rows.
+      const report = summaryData?.report;
+      const status = String(report?.status || "")
+        .trim()
+        .toLowerCase();
+      if (
+        report &&
+        !report.is_ready_for_approval &&
+        !["approved", "ready_for_approval", "submitted"].includes(status) &&
+        !/^ZERO_SALES/i.test(String(report.filename || "")) &&
+        !/^zero[ _-]*sales$/i.test(String(report.report_type || ""))
+      ) {
+        try {
+          const validation = await apiFetch(
+            apiUrl(`/reports/${reportNumber}/validate-member-mapping`),
+            {
+              method: "PUT",
+              body: JSON.stringify({ apply: true, automatic: true }),
+            },
+          );
+          if (validation?.applied && validation.total > 0) {
+            summaryData = await apiFetch(
+              apiUrl(`/reports/${reportNumber}/summary`),
+            );
+          }
+        } catch (validationError) {
+          // Read-only users may receive 403. Existing report access remains available.
+          console.warn(
+            "Automatic member validation did not run:",
+            validationError,
+          );
+        }
+      }
 
       const queryParams = new URLSearchParams();
 
