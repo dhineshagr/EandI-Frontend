@@ -85,6 +85,7 @@ export default function ReportDetail() {
   const [bulkCaf, setBulkCaf] = useState("");
   const [bulkBusy, setBulkBusy] = useState(false);
   const [csvBusy, setCsvBusy] = useState(false);
+  const [readinessBusy, setReadinessBusy] = useState(false);
 
   // Matched Member lookup
   const [memberLookupItems, setMemberLookupItems] = useState([]);
@@ -204,6 +205,7 @@ export default function ReportDetail() {
       .trim()
       .toLowerCase();
 
+    if (status === "ready_for_approval") return "bg-indigo-100 text-indigo-700";
     if (status === "approved") {
       return "bg-green-100 text-green-700";
     }
@@ -234,6 +236,7 @@ export default function ReportDetail() {
       .trim()
       .toLowerCase();
 
+    if (status === "ready_for_approval") return "Ready for Approval";
     if (status === "failed") return "Needs Review";
     return status.charAt(0).toUpperCase() + status.slice(1);
   };
@@ -667,6 +670,30 @@ export default function ReportDetail() {
   // ======================================================================
   // APPROVAL
   // ======================================================================
+  const updateReadiness = async (ready) => {
+    if (readinessBusy || bulkBusy || csvBusy || editing) return;
+    if (
+      !window.confirm(
+        ready
+          ? "Mark this report Ready for Approval?"
+          : "Return this report to review?",
+      )
+    )
+      return;
+    setReadinessBusy(true);
+    try {
+      await apiFetch(apiUrl(`/reports/${reportNumber}/readiness`), {
+        method: "PUT",
+        body: JSON.stringify({ ready }),
+      });
+      await fetchData();
+    } catch (error) {
+      alert(error?.message || "Unable to update report readiness.");
+    } finally {
+      setReadinessBusy(false);
+    }
+  };
+
   const applyBulkCaf = async () => {
     const percent = Number(bulkCaf);
     if (bulkBusy || editing) return;
@@ -957,6 +984,23 @@ export default function ReportDetail() {
     rows.length > 0 && rows.every((row) => getRowStatus(row) === "approved");
 
   const isZeroSales = getReportTypeDisplay(report) === "Zero Sales";
+  const reportStatus = String(report.report_status || "")
+    .trim()
+    .toLowerCase();
+  const isReady =
+    report.is_ready_for_approval === true || report.is_ready_for_approval === 1;
+  const totalRows = Number(counts.total_rows || 0);
+  const approvedRows = Number(counts.approved_count || 0);
+  const eligibleRows =
+    approvedRows +
+    Number(counts.passed_count || 0) +
+    Number(counts.validated_count || 0);
+  const canMarkReady =
+    totalRows > approvedRows &&
+    eligibleRows === totalRows &&
+    Number(counts.failed_count || 0) === 0;
+  const showReadiness =
+    !isZeroSales && reportStatus !== "approved" && totalRows > 0;
 
   // ======================================================================
   // MAIN UI
@@ -987,6 +1031,31 @@ export default function ReportDetail() {
           </h1>
 
           <div className="flex flex-wrap gap-3">
+            {showReadiness && (
+              <button
+                type="button"
+                onClick={() => updateReadiness(!isReady)}
+                disabled={
+                  readinessBusy ||
+                  bulkBusy ||
+                  csvBusy ||
+                  !!editing ||
+                  (!isReady && !canMarkReady)
+                }
+                title={
+                  !isReady && !canMarkReady
+                    ? "Resolve all outstanding validation issues first"
+                    : "Admin / Accounting only"
+                }
+                className="bg-indigo-600 text-white px-4 py-2 rounded-lg hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {readinessBusy
+                  ? "Updating..."
+                  : isReady
+                    ? "Return to Review"
+                    : "Mark Ready for Approval"}
+              </button>
+            )}
             <button
               type="button"
               onClick={downloadReportCsv}
@@ -1080,6 +1149,18 @@ export default function ReportDetail() {
             />
 
             <MetadataItem label="File Name" value={report.filename || "-"} />
+            {isReady && (
+              <MetadataItem
+                label="Ready for Approval By"
+                value={report.ready_for_approval_by || "-"}
+              />
+            )}
+            {isReady && (
+              <MetadataItem
+                label="Ready for Approval At"
+                value={formatDate(report.ready_for_approval_at_utc)}
+              />
+            )}
           </div>
         </div>
       </div>

@@ -307,6 +307,11 @@ export default function ReportsDashboard() {
           report.uploaded_by_display,
           report.uploaded_by_name,
           report.status,
+          String(report.status || "")
+            .trim()
+            .toLowerCase() === "ready_for_approval"
+            ? "Ready for Approval"
+            : "",
           Number(report.failed_count ?? 0) > 0 ||
           String(report.status ?? "")
             .trim()
@@ -891,6 +896,13 @@ export default function ReportsDashboard() {
                         </span>
                       )}
 
+                      {status === "ready_for_approval" && (
+                        <span className="flex items-center gap-1 text-indigo-700">
+                          <CheckCircle className="h-4 w-4" />
+                          Ready for Approval
+                        </span>
+                      )}
+
                       {status === "passed" && (
                         <span className="flex items-center gap-1 text-blue-600">
                           <CheckCircle className="h-4 w-4" />
@@ -928,6 +940,7 @@ export default function ReportsDashboard() {
                         "passed",
                         "submitted",
                         "validated",
+                        "ready_for_approval",
                         "new",
                         "staged",
                         "processing",

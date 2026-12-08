@@ -435,7 +435,11 @@ export default function SspReportsDashboard() {
         .trim()
         .toLowerCase() === "failed"
         ? "Needs Review"
-        : report.report_status || "",
+        : String(report.report_status || "")
+              .trim()
+              .toLowerCase() === "ready_for_approval"
+          ? "Ready for Approval"
+          : report.report_status || "",
       report.passed_count ?? 0,
       report.failed_count ?? 0,
       report.approved_count ?? 0,
@@ -876,6 +880,10 @@ export default function SspReportsDashboard() {
                         {status === "failed" ? (
                           <span className="font-medium text-amber-700">
                             Needs Review
+                          </span>
+                        ) : status === "ready_for_approval" ? (
+                          <span className="font-medium text-indigo-700">
+                            Ready for Approval
                           </span>
                         ) : (
                           status || "submitted"
