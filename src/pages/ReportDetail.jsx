@@ -82,6 +82,8 @@ export default function ReportDetail() {
   const [search, setSearch] = useState("");
 
   const [editing, setEditing] = useState(null);
+  const [bulkCaf, setBulkCaf] = useState("");
+  const [bulkBusy, setBulkBusy] = useState(false);
 
   // Matched Member lookup
   const [memberLookupItems, setMemberLookupItems] = useState([]);
@@ -658,6 +660,45 @@ export default function ReportDetail() {
   // ======================================================================
   // APPROVAL
   // ======================================================================
+  const applyBulkCaf = async () => {
+    const percent = Number(bulkCaf);
+    if (bulkBusy || editing) return;
+    if (
+      !bulkCaf.trim() ||
+      !/^\d+(\.\d{1,2})?$/.test(bulkCaf.trim()) ||
+      percent < 0 ||
+      percent > 100
+    ) {
+      alert(
+        "Enter a CAF percentage from 0 to 100 with up to two decimal places.",
+      );
+      return;
+    }
+    if (
+      !window.confirm(
+        `Apply ${percent}% CAF to all eligible unapproved rows in report #${reportNumber}, including rows outside current filters? Existing CAF amounts will be recalculated.`,
+      )
+    )
+      return;
+    setBulkBusy(true);
+    try {
+      const result = await apiFetch(
+        apiUrl(`/reports/${reportNumber}/bulk-caf`),
+        {
+          method: "PUT",
+          body: JSON.stringify({ caf_percent: percent }),
+        },
+      );
+      setBulkCaf("");
+      await fetchData();
+      alert(`Bulk CAF update saved. ${result.updated_count} rows changed.`);
+    } catch (err) {
+      alert(err?.message || "Bulk CAF update failed.");
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
   const approveReport = async () => {
     if (!window.confirm("Approve all rows in this report?")) {
       return;
@@ -981,6 +1022,44 @@ export default function ReportDetail() {
           value={`$${formatMoney(currentPageTotals.caf)}`}
         />
       </div>
+
+      {!isZeroSales &&
+        String(report.report_status || "").toLowerCase() !== "approved" &&
+        !allRowsApproved && (
+          <div className="bg-white shadow rounded-lg p-4 space-y-2">
+            <h2 className="font-semibold text-slate-800">
+              Bulk CAF Percentage Update
+            </h2>
+            <p className="text-sm text-slate-600">
+              Admin / Accounting only. Applies to all eligible unapproved report
+              rows, including rows outside current filters.
+            </p>
+            <div className="flex flex-wrap items-end gap-3">
+              <label className="text-sm">
+                CAF %
+                <input
+                  type="number"
+                  min="0"
+                  max="100"
+                  step="0.01"
+                  value={bulkCaf}
+                  onChange={(e) => setBulkCaf(e.target.value)}
+                  disabled={bulkBusy}
+                  placeholder="2.00"
+                  className="block border rounded p-2 w-32"
+                />
+              </label>
+              <button
+                type="button"
+                onClick={applyBulkCaf}
+                disabled={bulkBusy || !!editing || !bulkCaf.trim()}
+                className="bg-emerald-600 text-white rounded px-4 py-2 disabled:opacity-50"
+              >
+                {bulkBusy ? "Updating..." : "Apply Bulk CAF %"}
+              </button>
+            </div>
+          </div>
+        )}
 
       {/* FILTER BAR */}
       <div className="bg-white shadow p-4 rounded-lg">
