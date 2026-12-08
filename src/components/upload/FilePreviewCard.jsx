@@ -62,12 +62,17 @@ export default function FilePreviewCard({
   }, [canViewValidationDetails, isInternal]);
 
   return (
-    <div className="border rounded-xl bg-white p-4 shadow">
+    <div className="min-w-0 border border-slate-200 rounded-2xl bg-white p-5 shadow-md">
       {/* ================================
           Filename + Status Badge
       ================================= */}
-      <div className="flex items-center justify-between">
-        <h3 className="font-bold">{name}</h3>
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h3 className="text-lg font-bold text-emerald-700">
+            Invoice Data Preview
+          </h3>
+          <p className="mt-1 break-all text-sm text-slate-500">{name}</p>
+        </div>
 
         {status === "ready" && (
           <span className="text-xs px-2 py-1 bg-slate-200 rounded">Ready</span>
@@ -154,10 +159,10 @@ export default function FilePreviewCard({
       {preview && isInternal && (
         <section className="mt-4 min-w-0">
           {preview.summary && (
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 mb-4">
-              <div className="rounded-lg border bg-slate-50 p-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-5">
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
                 <p className="text-xs text-slate-600">Total Invoice Records</p>
-                <p className="text-xl font-semibold">
+                <p className="text-2xl text-emerald-700 font-semibold">
                   {preview.summary.rowCount.toLocaleString()}
                 </p>
               </div>
@@ -165,9 +170,12 @@ export default function FilePreviewCard({
                 ["Total Purchase $", preview.summary.purchase],
                 ["Total CAF $", preview.summary.caf],
               ].map(([label, entry]) => (
-                <div key={label} className="rounded-lg border bg-slate-50 p-3">
+                <div
+                  key={label}
+                  className="rounded-xl border border-slate-200 bg-slate-50 p-4"
+                >
                   <p className="text-xs text-slate-600">{label}</p>
-                  <p className="text-xl font-semibold break-words">
+                  <p className="text-2xl text-emerald-700 font-semibold break-words">
                     {money(entry)}
                   </p>
                   {(entry.missing > 0 || entry.invalid > 0) && (
@@ -182,7 +190,7 @@ export default function FilePreviewCard({
           )}
           <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
             <h4 className="font-semibold text-sm">
-              Invoice Data Preview ({preview.headers.length} columns)
+              Invoice Records ({preview.headers.length} columns)
             </h4>
             <label className="text-xs">
               Rows per page:{" "}
@@ -202,8 +210,8 @@ export default function FilePreviewCard({
               </select>
             </label>
           </div>
-          <div className="overflow-auto max-h-[480px] border rounded">
-            <table className="w-full text-xs whitespace-nowrap">
+          <div className="overflow-auto max-h-[560px] border rounded">
+            <table className="w-full text-sm whitespace-nowrap">
               <thead className="sticky top-0 bg-slate-100">
                 <tr>
                   {preview.headers.map((h, i) => (
@@ -217,7 +225,7 @@ export default function FilePreviewCard({
                 {preview.rows.slice(start, start + pageSize).map((row, r) => (
                   <tr key={start + r} className="even:bg-slate-50">
                     {row.map((cell, i) => (
-                      <td key={i} className="border px-2 py-1">
+                      <td key={i} className="border px-3 py-2">
                         {cell == null ? "" : String(cell)}
                       </td>
                     ))}
@@ -265,7 +273,7 @@ export default function FilePreviewCard({
       {/* ================================
           Upload Progress + Error
       ================================= */}
-      <div className="mt-3">
+      <div className="mt-4 border-t pt-4">
         {status === "uploading" && (
           <div className="w-full bg-slate-200 h-2 rounded mb-2">
             <div
@@ -283,7 +291,7 @@ export default function FilePreviewCard({
         <button
           onClick={() => onUpload(item.id)}
           disabled={disabled}
-          className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 px-4 py-2 font-semibold disabled:opacity-60"
+          className="ml-auto flex items-center gap-2 rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 px-4 py-2 font-semibold disabled:opacity-60"
         >
           <Upload className="h-4 w-4" /> Upload to Azure
         </button>

@@ -2037,10 +2037,10 @@ export default function UploadDashboard() {
         </section>
 
         {/* ==============================================================
-            LOWER RESPONSIVE GRID
+            FULL-WIDTH UPLOAD AND PREVIEW
         ============================================================== */}
-        <div className="grid min-w-0 grid-cols-1 gap-6 xl:grid-cols-[minmax(320px,0.8fr)_minmax(0,2.2fr)]">
-          {/* LEFT COLUMN */}
+        <div className="flex min-w-0 flex-col gap-6">
+          {/* UPLOAD AND PREVIEW */}
           <div className="min-w-0 space-y-6">
             {/* UPLOAD CARD */}
             <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-md">
@@ -2055,26 +2055,28 @@ export default function UploadDashboard() {
                 </p>
               </div>
 
-              <div className="p-5">
-                <label className="mb-1 block text-sm font-medium text-slate-700">
-                  Supplier Template
-                </label>
-                <select
-                  value={supplierTemplate}
-                  disabled={readingFile || uploadInProgress}
-                  onChange={(event) => {
-                    setSupplierTemplate(event.target.value);
-                    setItems([]);
-                    setSelectedWorkbook(null);
-                    setSelectedSheet("");
-                    setFileReadError("");
-                  }}
-                  className="mb-4 w-full rounded-lg border border-slate-300 p-2 text-sm"
-                >
-                  <option value="standard">Standard SSP Template</option>
-                  <option value="bh">B&amp;H Supplier Template</option>
-                  <option value="grainger">Grainger Supplier Template</option>
-                </select>
+              <div className="grid grid-cols-1 gap-4 p-5 md:grid-cols-2 md:items-start">
+                <div>
+                  <label className="mb-1 block text-sm font-medium text-slate-700">
+                    Supplier Template
+                  </label>
+                  <select
+                    value={supplierTemplate}
+                    disabled={readingFile || uploadInProgress}
+                    onChange={(event) => {
+                      setSupplierTemplate(event.target.value);
+                      setItems([]);
+                      setSelectedWorkbook(null);
+                      setSelectedSheet("");
+                      setFileReadError("");
+                    }}
+                    className="mb-4 w-full rounded-lg border border-slate-300 p-2 text-sm"
+                  >
+                    <option value="standard">Standard SSP Template</option>
+                    <option value="bh">B&amp;H Supplier Template</option>
+                    <option value="grainger">Grainger Supplier Template</option>
+                  </select>
+                </div>
                 <div
                   onDragOver={(event) => {
                     event.preventDefault();
@@ -2088,14 +2090,14 @@ export default function UploadDashboard() {
 
                     onFiles(event.dataTransfer.files);
                   }}
-                  className={`rounded-2xl border-2 border-dashed px-4 py-10 text-center transition sm:px-8 ${
+                  className={`rounded-2xl border-2 border-dashed px-4 py-4 text-center transition sm:px-8 ${
                     dragOver
                       ? "border-emerald-500 bg-emerald-50 shadow-inner"
                       : "border-slate-300 bg-slate-50/40 hover:border-emerald-300 hover:bg-emerald-50/30"
                   }`}
                 >
                   <div className="flex flex-col items-center gap-3">
-                    <FileSpreadsheet className="h-12 w-12 text-emerald-600" />
+                    <FileSpreadsheet className="h-8 w-8 text-emerald-600" />
 
                     <p className="text-sm text-slate-500">Drop file here, or</p>
 
@@ -2170,7 +2172,7 @@ export default function UploadDashboard() {
               disabled={
                 isSubmittingZeroSales || uploadInProgress || readingFile
               }
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 py-3 font-semibold text-white shadow hover:bg-amber-600 disabled:cursor-not-allowed disabled:opacity-60"
+              className="flex w-full sm:w-auto items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 py-3 font-semibold text-white shadow hover:bg-amber-600 disabled:cursor-not-allowed disabled:opacity-60"
             >
               <FileX className="h-4 w-4" />
 
@@ -2217,7 +2219,7 @@ export default function UploadDashboard() {
             )}
           </div>
 
-          {/* RIGHT COLUMN */}
+          {/* RECENT UPLOADS — FULL WIDTH */}
           <div className="min-w-0 overflow-hidden">
             <RecentUploadsCard uploads={recentUploads} />
           </div>
