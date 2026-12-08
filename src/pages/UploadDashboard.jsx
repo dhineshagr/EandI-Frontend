@@ -285,15 +285,62 @@ function prepareWorksheet(workbook, sheetName, template, originalFile) {
   let file = originalFile;
   if (template !== "standard" || workbook.SheetNames.length > 1) {
     const output = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(
-      output,
-      XLSX.utils.aoa_to_sheet([SSP_HEADERS, ...data], {
-        cellDates: true,
-        dateNF: "mm/dd/yyyy",
-      }),
-      "VRF Desired Format",
-    );
-    const bytes = XLSX.write(output, { bookType: "xlsx", type: "array" });
+    const outputSheet = XLSX.utils.aoa_to_sheet([SSP_HEADERS, ...data], {
+      cellDates: true,
+      dateNF: "mm/dd/yyyy",
+    });
+    const dateColumn = SSP_HEADERS.indexOf("invoice_date");
+    if (template !== "standard") {
+      console.info("SSP DATE FIX VERSION 3", {
+        template,
+        sheetName,
+        rows: data.length,
+      });
+      data.forEach((row, index) => {
+        const address = XLSX.utils.encode_cell({ r: index + 1, c: dateColumn });
+        const value = row[dateColumn];
+        // Replace the entire cell to remove any inherited date metadata.
+        outputSheet[address] = { t: "s", v: String(value ?? ""), z: "@" };
+      });
+    }
+    XLSX.utils.book_append_sheet(output, outputSheet, "VRF Desired Format");
+    const bytes = XLSX.write(output, {
+      bookType: "xlsx",
+      type: "array",
+      ...(template !== "standard" ? { bookSST: true } : {}),
+    });
+    if (template !== "standard") {
+      // Verify the actual serialized workbook, not only the in-memory cells.
+      const verified = XLSX.read(bytes, { type: "array", cellDates: false });
+      const verifiedSheet = verified.Sheets["VRF Desired Format"];
+      data.forEach((row, index) => {
+        const address = XLSX.utils.encode_cell({ r: index + 1, c: dateColumn });
+        const expected = String(row[dateColumn] ?? "");
+        const cell = verifiedSheet[address];
+        if (expected === "" && (!cell || cell.v === "")) return;
+        if (
+          !cell ||
+          cell.t !== "s" ||
+          cell.v !== expected ||
+          !/^\d{2}\/\d{2}\/\d{4}$/.test(expected)
+        ) {
+          throw new Error(
+            `Invoice date verification failed at ${address}. Upload stopped.`,
+          );
+        }
+      });
+      console.info("SSP DATE FIX VERSION 3: serialized Excel verified", {
+        rows: data.length,
+        sample: data.slice(0, 5).map((row, index) => {
+          const address = XLSX.utils.encode_cell({
+            r: index + 1,
+            c: dateColumn,
+          });
+          const cell = verifiedSheet[address];
+          return { address, value: cell?.v ?? "", type: cell?.t ?? "blank" };
+        }),
+      });
+    }
     file = new File(
       [bytes],
       originalFile.name.replace(/\.[^.]+$/, "") + "_SSP.xlsx",
