@@ -58,6 +58,7 @@ const READ_ONLY_FIELDS = new Set([
 
   // Auto-populated from Selected Member Number.
   "matched_member_name",
+  "purchase_dollars_src",
 ]);
 
 const COLUMN_STORAGE_PREFIX = "reportDetailVisibleColumns";
@@ -260,6 +261,14 @@ export default function ReportDetail() {
   const getCafValue = (row) =>
     getNumericField(row, ["CAF_Dollars", "caf_dollars"]);
 
+  const isFinancialField = (field) =>
+    [
+      "purchase_dollars",
+      "purchase_dollars_calc",
+      "caf",
+      "caf_dollars",
+    ].includes(String(field).toLowerCase());
+
   const isReadOnlyField = (fieldName) =>
     READ_ONLY_FIELDS.has(String(fieldName || "").toLowerCase());
 
@@ -280,6 +289,10 @@ export default function ReportDetail() {
       return Number.isFinite(numericValue)
         ? `$${formatMoney(numericValue)}`
         : String(value);
+    }
+
+    if (normalizedColumn === "caf" && Number.isFinite(Number(value))) {
+      return `${Number((Number(value) * 100).toPrecision(12))}%`;
     }
 
     if (typeof value === "object") {
@@ -470,7 +483,10 @@ export default function ReportDetail() {
   // EDIT LOGIC
   // ======================================================================
   const startEdit = (row, field) => {
-    if (isReadOnlyField(field)) {
+    if (
+      isReadOnlyField(field) ||
+      (isFinancialField(field) && getRowStatus(row) === "approved")
+    ) {
       return;
     }
 
@@ -481,7 +497,12 @@ export default function ReportDetail() {
     setEditing({
       cur_id: id,
       field,
-      value: row[field] ?? "",
+      value:
+        String(field).toLowerCase() === "caf" &&
+        row[field] != null &&
+        row[field] !== ""
+          ? String(Number((Number(row[field]) * 100).toPrecision(12)))
+          : (row[field] ?? ""),
     });
 
     setMemberLookupItems([]);
@@ -598,12 +619,23 @@ export default function ReportDetail() {
   const saveEdit = async () => {
     if (!editing || isReadOnlyField(editing.field)) return;
 
+    let value = editing.value;
+    if (isFinancialField(editing.field)) {
+      const raw = String(value ?? "").trim();
+      value = raw === "" ? null : Number(raw);
+      if (value !== null && !Number.isFinite(value)) {
+        alert("Please enter a valid numeric value.");
+        return;
+      }
+      if (value !== null && String(editing.field).toLowerCase() === "caf")
+        value /= 100;
+    }
     try {
       await apiFetch(apiUrl(`/reports/${reportNumber}/row/${editing.cur_id}`), {
         method: "PUT",
         body: JSON.stringify({
           field_name: editing.field,
-          new_value: editing.value,
+          new_value: value,
           reason: "Manual correction",
         }),
       });
@@ -1138,7 +1170,9 @@ export default function ReportDetail() {
                   }`}
                 >
                   {displayedColumns.map((column) => {
-                    const readOnly = isReadOnlyField(column);
+                    const readOnly =
+                      isReadOnlyField(column) ||
+                      (isFinancialField(column) && dqStatus === "approved");
 
                     const isEditing =
                       !readOnly &&
@@ -1155,6 +1189,11 @@ export default function ReportDetail() {
                             <div className="relative min-w-0 flex-1">
                               <input
                                 value={editing.value}
+                                inputMode={
+                                  isFinancialField(column)
+                                    ? "decimal"
+                                    : undefined
+                                }
                                 onChange={handleChange}
                                 onFocus={() => {
                                   if (
