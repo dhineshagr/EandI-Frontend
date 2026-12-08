@@ -192,6 +192,37 @@ const headerKey = (v) =>
     .trim()
     .toLowerCase();
 
+// Informatica expects invoice dates as MM/DD/YYYY text, not ISO dates.
+function normalizeInvoiceDate(value, date1904 = false) {
+  if (value == null || String(value).trim() === "") return "";
+  let y, m, d;
+  if (value instanceof Date && !Number.isNaN(value.getTime())) {
+    y = value.getFullYear();
+    m = value.getMonth() + 1;
+    d = value.getDate();
+  } else if (typeof value === "number") {
+    const parsed = XLSX.SSF.parse_date_code(value, { date1904 });
+    if (parsed) ({ y, m, d } = parsed);
+  } else {
+    const text = String(value).trim();
+    const iso = text.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T ].*)?$/);
+    const us = text.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    if (iso) [, y, m, d] = iso.map(Number);
+    else if (us) [, m, d, y] = us.map(Number);
+  }
+  const check = new Date(Date.UTC(y, m - 1, d));
+  if (
+    y < 1900 ||
+    y > 9999 ||
+    check.getUTCFullYear() !== y ||
+    check.getUTCMonth() + 1 !== m ||
+    check.getUTCDate() !== d
+  ) {
+    throw new Error(`Invalid invoice date: ${String(value)}`);
+  }
+  return `${String(m).padStart(2, "0")}/${String(d).padStart(2, "0")}/${y}`;
+}
+
 function prepareWorksheet(workbook, sheetName, template, originalFile) {
   const sheet = workbook.Sheets[sheetName];
   if (!sheet) throw new Error("Select a valid worksheet.");
@@ -231,6 +262,11 @@ function prepareWorksheet(workbook, sheetName, template, originalFile) {
     .map((row) =>
       indices.map((idx, i) => {
         let value = idx < 0 ? "" : (row[idx] ?? "");
+        if (SSP_HEADERS[i] === "invoice_date" && template !== "standard")
+          return normalizeInvoiceDate(
+            value,
+            Boolean(workbook.Workbook?.WBProps?.date1904),
+          );
         if (SSP_HEADERS[i] === "invoice_date" && value instanceof Date)
           return value;
         if (
