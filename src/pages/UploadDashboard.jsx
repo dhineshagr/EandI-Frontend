@@ -528,6 +528,75 @@ function isEmptyRow(row) {
   });
 }
 
+// Preview-only totals; never modify the uploaded file or DQ rules.
+function buildFinancialPreview(json, headers) {
+  const detail = json.filter((row) => {
+    const values = Object.values(row);
+    const blank = values.every(
+      (v) => v == null || ["", "-"].includes(String(v).trim()),
+    );
+    const hasInvoice = String(row.invoice ?? "").trim() !== "";
+    const summary =
+      !hasInvoice &&
+      [
+        row.customer_id,
+        row.member_number,
+        row.member_name,
+        row.desc,
+        row.invoice,
+      ].some((v) =>
+        /^(grand\s+total|sub\s*total|total)(\s*[:])?$/i.test(
+          String(v ?? "").trim(),
+        ),
+      );
+    return !blank && !summary;
+  });
+  function summarize(field) {
+    let total = 0,
+      missing = 0,
+      invalid = 0,
+      valid = 0;
+    for (const row of detail) {
+      let value = String(row[field] ?? "").trim();
+      if (!value || value === "-") {
+        missing++;
+        continue;
+      }
+      value = value
+        .replace(/^\((.*)\)$/, "-$1")
+        .replace(/[$,]/g, "")
+        .trim();
+      if (
+        !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(value) ||
+        !Number.isFinite(Number(value))
+      ) {
+        invalid++;
+        continue;
+      }
+      total += Number(value);
+      valid++;
+    }
+    return { total, missing, invalid, valid };
+  }
+  const columns = [
+    ...SSP_HEADERS,
+    ...headers.filter((h) => !SSP_HEADERS.includes(h)),
+  ];
+  return {
+    headers: columns,
+    rows: detail.map((row) =>
+      columns.map((h) =>
+        row[h] instanceof Date ? row[h].toISOString().slice(0, 10) : row[h],
+      ),
+    ),
+    summary: {
+      rowCount: detail.length,
+      purchase: summarize("purchase_dollars"),
+      caf: summarize("caf_dollars"),
+    },
+  };
+}
+
 function validateBusinessRules(file, data, headers) {
   const errors = [];
 
@@ -1293,18 +1362,7 @@ export default function UploadDashboard() {
           status: errors.length ? "error" : "ready",
           progress: 0,
           validation: { ok: !errors.length, errors, rowCount: json.length },
-          preview: {
-            headers,
-            rows: json
-              .slice(0, 5)
-              .map((row) =>
-                headers.map((h) =>
-                  row[h] instanceof Date
-                    ? row[h].toISOString().slice(0, 10)
-                    : row[h],
-                ),
-              ),
-          },
+          preview: buildFinancialPreview(json, headers),
           error: errors.length ? "Validation failed" : null,
         },
       ]);
@@ -2147,6 +2205,7 @@ export default function UploadDashboard() {
             {items.length > 0 && (
               <div className="min-w-0 overflow-hidden">
                 <FilePreviewCard
+                  key={items[0].id}
                   item={items[0]}
                   onUpload={() => startUpload(items[0].id)}
                   disabled={disabled}

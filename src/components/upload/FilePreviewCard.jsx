@@ -19,6 +19,19 @@ export default function FilePreviewCard({
 }) {
   const { name, preview, validation, status, progress, error } = item;
   const [showAllErrors, setShowAllErrors] = useState(false);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
+  const rowCount = preview?.rows?.length || 0;
+  const pageCount = Math.max(1, Math.ceil(rowCount / pageSize));
+  const currentPage = Math.min(page, pageCount);
+  const start = (currentPage - 1) * pageSize;
+  const money = (entry) =>
+    entry?.valid
+      ? new Intl.NumberFormat("en-US", {
+          style: "currency",
+          currency: "USD",
+        }).format(entry.total)
+      : "—";
 
   // ================================
   // 🔐 Internal user detection (Okta-based)
@@ -138,35 +151,115 @@ export default function FilePreviewCard({
           🔒 FILE PREVIEW (INTERNAL ONLY)
           - keep existing behavior
       ================================= */}
-      {preview?.rows?.length > 0 && isInternal && (
-        <div className="overflow-x-auto mt-3">
-          <table className="w-full text-xs border">
-            <thead>
-              <tr>
-                {preview.headers.map((h, i) => (
-                  <th key={i} className="border px-2 py-1 bg-slate-100">
-                    {h}
-                  </th>
+      {preview && isInternal && (
+        <section className="mt-4 min-w-0">
+          {preview.summary && (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 mb-4">
+              <div className="rounded-lg border bg-slate-50 p-3">
+                <p className="text-xs text-slate-600">Total Invoice Records</p>
+                <p className="text-xl font-semibold">
+                  {preview.summary.rowCount.toLocaleString()}
+                </p>
+              </div>
+              {[
+                ["Total Purchase $", preview.summary.purchase],
+                ["Total CAF $", preview.summary.caf],
+              ].map(([label, entry]) => (
+                <div key={label} className="rounded-lg border bg-slate-50 p-3">
+                  <p className="text-xs text-slate-600">{label}</p>
+                  <p className="text-xl font-semibold break-words">
+                    {money(entry)}
+                  </p>
+                  {(entry.missing > 0 || entry.invalid > 0) && (
+                    <p className="text-xs text-amber-700">
+                      Partial total: {entry.missing} missing, {entry.invalid}{" "}
+                      invalid
+                    </p>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <h4 className="font-semibold text-sm">
+              Invoice Data Preview ({preview.headers.length} columns)
+            </h4>
+            <label className="text-xs">
+              Rows per page:{" "}
+              <select
+                className="border rounded p-1"
+                value={pageSize}
+                onChange={(e) => {
+                  setPageSize(Number(e.target.value));
+                  setPage(1);
+                }}
+              >
+                {[10, 25, 50, 100].map((n) => (
+                  <option key={n} value={n}>
+                    {n}
+                  </option>
                 ))}
-              </tr>
-            </thead>
-            <tbody>
-              {preview.rows.map((row, r) => (
-                <tr key={r}>
-                  {row.map((cell, c) => (
-                    <td key={c} className="border px-2 py-1">
-                      {cell ?? ""}
-                    </td>
+              </select>
+            </label>
+          </div>
+          <div className="overflow-auto max-h-[480px] border rounded">
+            <table className="w-full text-xs whitespace-nowrap">
+              <thead className="sticky top-0 bg-slate-100">
+                <tr>
+                  {preview.headers.map((h, i) => (
+                    <th key={i} className="border px-2 py-2 text-left">
+                      {h}
+                    </th>
                   ))}
                 </tr>
-              ))}
-            </tbody>
-          </table>
-
-          <p className="text-xs text-slate-500 mt-1">
-            Showing first {preview.rows.length} rows
+              </thead>
+              <tbody>
+                {preview.rows.slice(start, start + pageSize).map((row, r) => (
+                  <tr key={start + r} className="even:bg-slate-50">
+                    {row.map((cell, i) => (
+                      <td key={i} className="border px-2 py-1">
+                        {cell == null ? "" : String(cell)}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 mt-2 text-xs text-slate-600">
+            <span>
+              Showing {rowCount ? start + 1 : 0}–
+              {Math.min(start + pageSize, rowCount)} of{" "}
+              {rowCount.toLocaleString()} records
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                className="border rounded px-2 py-1 disabled:opacity-40"
+                disabled={currentPage <= 1}
+                onClick={() => setPage(currentPage - 1)}
+              >
+                Previous
+              </button>
+              <span>
+                Page {currentPage} of {pageCount}
+              </span>
+              <button
+                type="button"
+                className="border rounded px-2 py-1 disabled:opacity-40"
+                disabled={currentPage >= pageCount}
+                onClick={() => setPage(currentPage + 1)}
+              >
+                Next
+              </button>
+            </div>
+          </div>
+          <p className="text-xs text-slate-500 mt-2">
+            Totals use all preview detail records, excluding blank and
+            identified summary rows. Missing and invalid amounts are excluded
+            from sums.
           </p>
-        </div>
+        </section>
       )}
 
       {/* ================================
