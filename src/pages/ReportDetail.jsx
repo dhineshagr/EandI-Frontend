@@ -497,7 +497,9 @@ export default function ReportDetail() {
   const startEdit = (row, field) => {
     if (
       isReadOnlyField(field) ||
-      (isFinancialField(field) && getRowStatus(row) === "approved")
+      ((isFinancialField(field) ||
+        String(field).toLowerCase() === "matched_member_number") &&
+        getRowStatus(row) === "approved")
     ) {
       return;
     }
@@ -525,9 +527,14 @@ export default function ReportDetail() {
   };
 
   const handleChange = (event) => {
+    const value = event.target.value;
+    setMemberLookupItems([]);
+    setMemberLookupError("");
     setEditing((previous) => ({
       ...previous,
-      value: event.target.value,
+      value,
+      selectedMemberId: null,
+      selectedMember: null,
     }));
   };
 
@@ -545,6 +552,12 @@ export default function ReportDetail() {
     if (!isMatchedMemberEdit) {
       setMemberLookupItems([]);
       setMemberLookupError("");
+      setMemberLookupLoading(false);
+      setShowMemberLookup(false);
+      return undefined;
+    }
+
+    if (editing?.selectedMemberId) {
       setMemberLookupLoading(false);
       setShowMemberLookup(false);
       return undefined;
@@ -604,7 +617,12 @@ export default function ReportDetail() {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [editing?.field, editing?.value]);
+  }, [
+    editing?.field,
+    editing?.value,
+    editing?.selectedMemberId,
+    editing?.cur_id,
+  ]);
 
   const selectMatchedMember = (member) => {
     const selectedMemberNumber = String(
@@ -614,13 +632,19 @@ export default function ReportDetail() {
         "",
     ).trim();
 
-    if (!selectedMemberNumber) {
+    const selectedMemberId = String(
+      member?.member_id ?? member?.Member_ID ?? member?.memberId ?? "",
+    ).trim();
+    if (!selectedMemberNumber || !selectedMemberId) {
+      setMemberLookupError("Member record is missing its Member ID.");
       return;
     }
 
     setEditing((previous) => ({
       ...previous,
       value: selectedMemberNumber,
+      selectedMemberId,
+      selectedMember: member,
     }));
 
     setMemberLookupItems([]);
@@ -632,6 +656,15 @@ export default function ReportDetail() {
     if (!editing || isReadOnlyField(editing.field)) return;
 
     let value = editing.value;
+    const isMemberSelection =
+      String(editing.field).toLowerCase() === "matched_member_number";
+    if (isMemberSelection) {
+      value = String(value ?? "").trim();
+      if (value && !editing.selectedMemberId) {
+        alert("Select a specific member record from the lookup before saving.");
+        return;
+      }
+    }
     if (isFinancialField(editing.field)) {
       const raw = String(value ?? "").trim();
       value = raw === "" ? null : Number(raw);
@@ -648,6 +681,9 @@ export default function ReportDetail() {
         body: JSON.stringify({
           field_name: editing.field,
           new_value: value,
+          ...(isMemberSelection
+            ? { selected_member_id: value ? editing.selectedMemberId : null }
+            : {}),
           reason: "Manual correction",
         }),
       });
@@ -1440,7 +1476,10 @@ export default function ReportDetail() {
                   {displayedColumns.map((column) => {
                     const readOnly =
                       isReadOnlyField(column) ||
-                      (isFinancialField(column) && dqStatus === "approved");
+                      ((isFinancialField(column) ||
+                        String(column).toLowerCase() ===
+                          "matched_member_number") &&
+                        dqStatus === "approved");
 
                     const isEditing =
                       !readOnly &&
@@ -1468,7 +1507,8 @@ export default function ReportDetail() {
                                     String(column).toLowerCase() ===
                                     "matched_member_number"
                                   ) {
-                                    setShowMemberLookup(true);
+                                    if (!editing.selectedMemberId)
+                                      setShowMemberLookup(true);
                                   }
                                 }}
                                 className="w-full min-w-48 rounded border px-2 py-1"
@@ -1497,6 +1537,16 @@ export default function ReportDetail() {
                                 }}
                               />
 
+                              {editing.selectedMemberId &&
+                                String(column).toLowerCase() ===
+                                  "matched_member_number" && (
+                                  <div className="mt-1 text-xs text-emerald-700">
+                                    Selected:{" "}
+                                    {editing.selectedMember?.member_name ||
+                                      editing.value}{" "}
+                                    (ID: {editing.selectedMemberId})
+                                  </div>
+                                )}
                               {String(column).toLowerCase() ===
                                 "matched_member_number" &&
                                 showMemberLookup && (
@@ -1538,9 +1588,23 @@ export default function ReportDetail() {
                                               "",
                                           ).trim();
 
+                                          const memberId = String(
+                                            member?.member_id ??
+                                              member?.Member_ID ??
+                                              member?.memberId ??
+                                              "",
+                                          ).trim();
+                                          const address = [
+                                            member.member_address,
+                                            member.member_city,
+                                            member.member_state,
+                                            member.member_zip,
+                                          ]
+                                            .filter(Boolean)
+                                            .join(", ");
                                           return (
                                             <button
-                                              key={`${memberNumber}-${memberIndex}`}
+                                              key={`${memberId}-${memberNumber}-${memberIndex}`}
                                               type="button"
                                               onMouseDown={(event) =>
                                                 event.preventDefault()
@@ -1557,6 +1621,14 @@ export default function ReportDetail() {
                                                   : ""}
                                               </div>
 
+                                              <div className="mt-0.5 text-xs text-slate-600">
+                                                Member ID: {memberId || "-"}
+                                              </div>
+                                              {address && (
+                                                <div className="text-xs text-slate-500">
+                                                  {address}
+                                                </div>
+                                              )}
                                               {memberStatus && (
                                                 <div className="mt-0.5 text-xs text-slate-500">
                                                   Status: {memberStatus}
@@ -1590,7 +1662,13 @@ export default function ReportDetail() {
                             <button
                               type="button"
                               onClick={saveEdit}
-                              className="rounded bg-emerald-600 px-2 text-white hover:bg-emerald-700"
+                              disabled={
+                                String(column).toLowerCase() ===
+                                  "matched_member_number" &&
+                                !!String(editing.value ?? "").trim() &&
+                                !editing.selectedMemberId
+                              }
+                              className="rounded bg-emerald-600 px-2 text-white hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed"
                               title="Save"
                             >
                               <Save className="h-4 w-4" />
