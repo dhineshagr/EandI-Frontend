@@ -725,11 +725,19 @@ function validateBusinessRules(file, data, headers) {
       Number.isFinite(caf) &&
       Number.isFinite(cafDollars)
     ) {
-      const expected = Math.round(purchase * caf * 100) / 100;
+      // Task #14: compare rounded amounts in integer cents.
+      // Round negative amounts symmetrically (returns and reversals).
+      const toCents = (amount) => {
+        const scaled = Math.abs(amount) * 100;
+        return Math.sign(amount) * Math.round(scaled + Number.EPSILON * scaled);
+      };
+      const expectedCents = toCents(purchase * caf);
+      const submittedCents = toCents(cafDollars);
+      const expected = expectedCents / 100;
+      const rounded = submittedCents / 100;
+      const differenceInCents = Math.abs(expectedCents - submittedCents);
 
-      const rounded = Math.round(cafDollars * 100) / 100;
-
-      if (expected !== rounded) {
+      if (differenceInCents > 1) {
         errors.push(
           `Row ${rowNumber}: CAF Dollars mismatch ` +
             `(expected ${expected}, got ${rounded})`,
