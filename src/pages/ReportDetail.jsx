@@ -27,6 +27,7 @@ import {
   ChevronDown,
   Columns3,
   FileText,
+  Download,
   Link,
   Loader,
   Save,
@@ -84,6 +85,7 @@ export default function ReportDetail() {
   const [editing, setEditing] = useState(null);
   const [bulkCaf, setBulkCaf] = useState("");
   const [bulkBusy, setBulkBusy] = useState(false);
+  const [csvBusy, setCsvBusy] = useState(false);
 
   // Matched Member lookup
   const [memberLookupItems, setMemberLookupItems] = useState([]);
@@ -699,6 +701,62 @@ export default function ReportDetail() {
     }
   };
 
+  // Task #16: fetch fresh, unfiltered curated rows using existing authorization.
+  const downloadReportCsv = async () => {
+    if (csvBusy || bulkBusy || editing) return;
+    setCsvBusy(true);
+    try {
+      const data = await apiFetch(apiUrl(`/reports/${reportNumber}/rows`));
+      const exportRows = Array.isArray(data?.rows) ? data.rows : [];
+      if (!exportRows.length) {
+        alert("No invoice records are available to export.");
+        return;
+      }
+      const fields = [
+        ...new Set(exportRows.flatMap((row) => Object.keys(row))),
+      ];
+      const escapeCsv = (value) => {
+        let text =
+          value == null
+            ? ""
+            : typeof value === "object"
+              ? JSON.stringify(value)
+              : String(value);
+        // Prevent spreadsheet formula execution; preserve signed numeric values.
+        if (
+          typeof value === "string" &&
+          (/^[\t\r\n]/.test(text) || /^[\s\uFEFF]*[=+\-@]/.test(text)) &&
+          !/^[+-]?\d+(?:\.\d+)?$/.test(text)
+        )
+          text = "'" + text;
+        return '"' + text.replace(/"/g, '""') + '"';
+      };
+      const lines = [fields.map(escapeCsv).join(",")];
+      for (const row of exportRows) {
+        lines.push(fields.map((field) => escapeCsv(row[field])).join(","));
+      }
+      const blob = new Blob(["\uFEFF", lines.join("\r\n"), "\r\n"], {
+        type: "text/csv;charset=utf-8;",
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      try {
+        link.href = url;
+        link.download = `SSP_Report_${reportNumber}.csv`;
+        document.body.appendChild(link);
+        link.click();
+      } finally {
+        link.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+    } catch (err) {
+      console.error("CSV export failed:", err);
+      alert(err?.message || "Failed to download report CSV.");
+    } finally {
+      setCsvBusy(false);
+    }
+  };
+
   const approveReport = async () => {
     if (!window.confirm("Approve all rows in this report?")) {
       return;
@@ -889,6 +947,16 @@ export default function ReportDetail() {
           </h1>
 
           <div className="flex flex-wrap gap-3">
+            <button
+              type="button"
+              onClick={downloadReportCsv}
+              disabled={csvBusy || bulkBusy || !!editing || isZeroSales}
+              title="Download all saved invoice rows, regardless of filters or pagination"
+              className="flex items-center gap-2 bg-emerald-600 text-white px-4 py-2 rounded-lg hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              <Download className="h-4 w-4" />
+              {csvBusy ? "Downloading..." : "Download CSV"}
+            </button>
             <button
               type="button"
               onClick={approveReport}
