@@ -37,7 +37,43 @@ import {
 import { apiFetch } from "../api/apiClient";
 import { apiUrl } from "../api/config";
 
+// Presentation only. Preserve the API's original matching and audit values.
+const matchLabels = new Map([
+  ["ship-to zip", "Ship-to ZIP"],
+  ["ship-to city/state", "Ship-to City/State"],
+  ["member zip", "Member ZIP"],
+  ["member city/state", "Member City/State"],
+  ["customer id / ship-to zip", "Customer ID and Ship-to ZIP"],
+]);
+
+function withMatchLabel(row) {
+  const field = Object.hasOwn(row, "Match_Method")
+    ? "Match_Method"
+    : "match_method";
+  const raw = row[field];
+  if (typeof raw !== "string") return row;
+  const method = raw.replace(/^\s*Task\s*(?:9|10)\s*:\s*/i, "");
+  if (method === raw) return row;
+  const key = method.trim().toLowerCase();
+  const status = String(row.Match_Status ?? row.match_status ?? "")
+    .trim()
+    .toUpperCase();
+  let label = method.trim();
+  if (key === "no location") label = "Missing location information";
+  else if (key === "manual selection") label = "Manual selection";
+  else if (key === "selection cleared") label = "Selection cleared";
+  else if (matchLabels.has(key)) {
+    const check = matchLabels.get(key);
+    if (status === "AUTO_MATCH") label = "Validated by " + check;
+    else if (status === "REVIEW_REQUIRED" || status === "NO_MATCH")
+      label = check + " needs review";
+    else label = check;
+  }
+  return { ...row, [field]: label };
+}
+
 const READ_ONLY_FIELDS = new Set([
+  "match_method",
   "cur_detail_id",
   "cur_header_id",
   "cur_id",
@@ -380,7 +416,9 @@ export default function ReportDetail() {
       );
 
       setSummary(summaryData);
-      setRows(Array.isArray(rowsData?.rows) ? rowsData.rows : []);
+      setRows(
+        Array.isArray(rowsData?.rows) ? rowsData.rows.map(withMatchLabel) : [],
+      );
     } catch (err) {
       console.error("❌ Error loading report:", err);
 
@@ -868,7 +906,7 @@ export default function ReportDetail() {
         ),
       );
       const exportRows = filterAndSortRows(
-        Array.isArray(data?.rows) ? data.rows : [],
+        Array.isArray(data?.rows) ? data.rows.map(withMatchLabel) : [],
       );
       if (!exportRows.length) {
         alert("No invoice records match the current filters.");
