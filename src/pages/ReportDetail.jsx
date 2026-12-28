@@ -277,6 +277,7 @@ export default function ReportDetail() {
     ].includes(String(field).toLowerCase());
 
   const isReadOnlyField = (fieldName) =>
+    String(fieldName).toLowerCase() === "auditor_passed_utc" ||
     READ_ONLY_FIELDS.has(String(fieldName || "").toLowerCase());
 
   const formatCellValue = (column, value) => {
@@ -326,7 +327,7 @@ export default function ReportDetail() {
       );
       // Task #10: automatically validate on report load, before reading rows.
       const report = summaryData?.report;
-      const status = String(report?.status || "")
+      const status = String(report?.report_status || report?.status || "")
         .trim()
         .toLowerCase();
       if (
@@ -744,7 +745,7 @@ export default function ReportDetail() {
     if (
       !window.confirm(
         ready
-          ? "Mark this report Ready for Approval?"
+          ? "I have validated the report header. Mark Ready for Approval?"
           : "Return this report to review?",
       )
     )
@@ -753,7 +754,7 @@ export default function ReportDetail() {
     try {
       await apiFetch(apiUrl(`/reports/${reportNumber}/readiness`), {
         method: "PUT",
-        body: JSON.stringify({ ready }),
+        body: JSON.stringify({ ready, headerValidated: ready }),
       });
       await fetchData();
     } catch (error) {
@@ -932,12 +933,19 @@ export default function ReportDetail() {
   };
 
   const approveReport = async () => {
-    if (!window.confirm("Approve all rows in this report?")) {
+    if (readinessBusy || bulkBusy || editing) return;
+    if (
+      !window.confirm(
+        "Approve this entire report, including rows outside the current filters?",
+      )
+    ) {
       return;
     }
 
+    setReadinessBusy(true);
     try {
       await apiFetch(apiUrl(`/reports/${reportNumber}/approve`), {
+        body: JSON.stringify({ readyAt: report.ready_for_approval_at_utc }),
         method: "PUT",
       });
 
@@ -946,22 +954,34 @@ export default function ReportDetail() {
     } catch (err) {
       console.error("❌ Approve failed:", err);
       alert(`❌ ${err?.message || "Failed to approve report."}`);
+    } finally {
+      setReadinessBusy(false);
     }
   };
 
-  const approveRow = async (curId) => {
-    if (!curId) return;
-
+  const markPassed = async () => {
+    if (readinessBusy || bulkBusy || csvBusy || editing) return;
+    if (
+      !window.confirm(
+        `Confirm review of all ${totalRows} rows, including hidden pages and filtered rows. Override ${counts.failed_count} validation failures and mark unapproved rows as Passed?`,
+      )
+    )
+      return;
+    setReadinessBusy(true);
     try {
-      await apiFetch(apiUrl(`/reports/${reportNumber}/row/${curId}/approve`), {
+      await apiFetch(apiUrl(`/reports/${reportNumber}/mark-passed`), {
         method: "PUT",
+        body: JSON.stringify({ confirmed: true, total: totalRows }),
       });
-
-      await fetchData();
-      alert(`✅ Row ${curId} approved`);
-    } catch (err) {
-      console.error("❌ Row approve failed:", err);
-      alert(`❌ ${err?.message || "Failed to approve row."}`);
+      if (statusFilter || dqFilter) {
+        setStatusFilter("");
+        setDqFilter("");
+      } else await fetchData();
+      setPage(1);
+    } catch (error) {
+      alert(error?.message || "Unable to mark rows as Passed.");
+    } finally {
+      setReadinessBusy(false);
     }
   };
 
@@ -1049,9 +1069,6 @@ export default function ReportDetail() {
   const counts = summary.counts || {};
   const periods = getPeriods(report);
 
-  const allRowsApproved =
-    rows.length > 0 && rows.every((row) => getRowStatus(row) === "approved");
-
   const isZeroSales = getReportTypeDisplay(report) === "Zero Sales";
   const reportStatus = String(report.report_status || "")
     .trim()
@@ -1060,6 +1077,7 @@ export default function ReportDetail() {
     report.is_ready_for_approval === true || report.is_ready_for_approval === 1;
   const totalRows = Number(counts.total_rows || 0);
   const approvedRows = Number(counts.approved_count || 0);
+  const allRowsApproved = totalRows > 0 && totalRows === approvedRows;
   const eligibleRows =
     approvedRows +
     Number(counts.passed_count || 0) +
@@ -1067,6 +1085,7 @@ export default function ReportDetail() {
   const canMarkReady =
     totalRows > approvedRows &&
     eligibleRows === totalRows &&
+    Number(counts.reviewed_count) === totalRows - approvedRows &&
     Number(counts.failed_count || 0) === 0;
   const showReadiness =
     !isZeroSales && reportStatus !== "approved" && totalRows > 0;
@@ -1100,6 +1119,22 @@ export default function ReportDetail() {
           </h1>
 
           <div className="flex flex-wrap gap-3">
+            {showReadiness && !isReady && !allRowsApproved && (
+              <button
+                type="button"
+                onClick={markPassed}
+                disabled={
+                  readinessBusy ||
+                  bulkBusy ||
+                  csvBusy ||
+                  !!editing ||
+                  canMarkReady
+                }
+                className="bg-blue-700 text-white px-4 py-2 rounded-lg disabled:opacity-50"
+              >
+                Mark All as Passed
+              </button>
+            )}
             {showReadiness && (
               <button
                 type="button"
@@ -1113,7 +1148,7 @@ export default function ReportDetail() {
                 }
                 title={
                   !isReady && !canMarkReady
-                    ? "Resolve all outstanding validation issues first"
+                    ? "Review all rows and select Mark All as Passed first"
                     : "Admin / Accounting only"
                 }
                 className="bg-indigo-600 text-white px-4 py-2 rounded-lg hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed"
@@ -1138,23 +1173,19 @@ export default function ReportDetail() {
             <button
               type="button"
               onClick={approveReport}
-              disabled={rows.length === 0 || allRowsApproved || isZeroSales}
-              className={`px-4 py-2 rounded-lg text-white font-semibold ${
-                rows.length === 0 || allRowsApproved || isZeroSales
-                  ? "bg-gray-400 cursor-not-allowed"
-                  : "bg-emerald-600 hover:bg-emerald-700"
-              }`}
-              title={
-                isZeroSales
-                  ? "Zero Sales declarations do not contain detail rows."
-                  : rows.length === 0
-                    ? "No rows are available to approve."
-                    : allRowsApproved
-                      ? "All rows are already approved."
-                      : "Approve all rows"
+              disabled={
+                !isReady ||
+                !canMarkReady ||
+                isZeroSales ||
+                readinessBusy ||
+                bulkBusy ||
+                !!editing ||
+                reportStatus === "approved"
               }
+              className="px-4 py-2 rounded-lg text-white font-semibold bg-emerald-600 disabled:opacity-50"
+              title="Final approval requires a reviewed report marked Ready for Approval"
             >
-              {allRowsApproved ? "Approved" : "Approve All"}
+              {allRowsApproved ? "Approved" : "Approve Report"}
             </button>
 
             <button
@@ -1482,7 +1513,9 @@ export default function ReportDetail() {
                 </th>
               ))}
 
-              <th className="px-3 py-2 border whitespace-nowrap">Actions</th>
+              <th className="px-3 py-2 border whitespace-nowrap">
+                Auditor Review
+              </th>
             </tr>
           </thead>
 
@@ -1508,6 +1541,7 @@ export default function ReportDetail() {
                 >
                   {displayedColumns.map((column) => {
                     const readOnly =
+                      dqStatus === "approved" ||
                       isReadOnlyField(column) ||
                       ((isFinancialField(column) ||
                         String(column).toLowerCase() ===
@@ -1753,18 +1787,11 @@ export default function ReportDetail() {
                   })}
 
                   <td className="px-3 py-2 border whitespace-nowrap">
-                    <button
-                      type="button"
-                      onClick={() => approveRow(rowId)}
-                      disabled={dqStatus === "approved" || !rowId}
-                      className={
-                        dqStatus === "approved" || !rowId
-                          ? "text-gray-400 cursor-not-allowed"
-                          : "text-emerald-600 hover:underline"
-                      }
-                    >
-                      {dqStatus === "approved" ? "Approved" : "Approve"}
-                    </button>
+                    {dqStatus === "approved"
+                      ? "Approved"
+                      : row.Auditor_Passed_UTC
+                        ? "Passed"
+                        : "Pending"}
                   </td>
                 </tr>
               );
